@@ -1,0 +1,133 @@
+====================================================================================================
+      MFND-DCL CLEAN BENCHMARK & CFCA-I V3.2 UNIFIED ENHANCEMENT REPORT
+====================================================================================================
+Evaluation Protocol:
+  - 5 Random Seeds [42, 123, 129, 2024, 3407], reported as Mean +/- Sample Std (ddof=1).
+  - Model selection / early stopping strictly on Validation Macro-F1 (zero test leakage).
+  - Clean runs enforce drop_temporal=True (extra_dim=0) with runtime assertions.
+  - Significance Testing: Per-seed exact two-sided McNemar Binomial tests (Weibo N=1,996/seed;
+    PHEME N=1,112/seed) with Holm-Bonferroni correction across the 5 seeds, plus 10,000-resample
+    item-level paired bootstrap (95% CI & two-sided p) on seed-averaged predictions via eval_final_stats.py.
+
+----------------------------------------------------------------------------------------------------
+1. SUMMARY OF VERIFIED BASE PAPER CODE AUDITS (WHY REPORTED NUMBERS WERE INFLATED)
+----------------------------------------------------------------------------------------------------
+Audited against the author's released repository (github.com/chenyujia-max/MFND-DCL):
+
+A. Weibo Benchmark Audit (Qian et al., 2026 Base Paper Reported: 95.50% Acc, 95.7% Fake F1, 95.3% Real F1)
+   1. Temporal Parsing Shortcut: In MFND-DCL.py (lines 192-228, input_dim=1026), cyclical hour features
+      [sin(2*pi*hour/24), cos(2*pi*hour/24)] are concatenated to both 1024-d CLIP embeddings. In
+      split_dataset.py (lines 19-25), real-news Unix timestamps fail '%Y-%m-%d %H:%M' parsing and fall
+      back to datetime.now().hour=14 for 100% of real tweets (996/996 test real vs 68/1000 test fake),
+      yielding 90.48% accuracy from the 2D hour feature alone.
+   2. Test-Set Early Stopping Leakage: In MFND-DCL.py (lines 316-345, 444-458), val_data is loaded from
+      pickle but never passed to train_and_evaluate(); model selection runs directly on test_loader.
+   3. Backbone & Seed Discrepancy: Paper text states CLIP ViT-B/16 (512-d) with single seed 129
+      (MFND-DCL.py lines 17-19), while split_dataset.py (line 16) loads Chinese-CLIP ViT-H-14 (1024-d).
+   4. True Zero-Leakage Clean Baseline (M0a, drop_temporal=True, 0 leakage): 89.25 +/- 0.39% Acc.
+
+B. PHEME Benchmark Audit (Qian et al., 2026 Base Paper Reported: 90.1% Acc, 85.6% F1; Table 5: 90.08%)
+   1. Split Overlap in Cached features/: data/pheme/features/{train,val,test} (4,300/735/1,451 = 6,486)
+      contains 572 test-in-train (39.4%) and 82 test-in-val duplicate tweet_ids across 5,557 unique tweets.
+   2. Deduplicated Zero-Overlap Split (pheme_{train,val,test}.csv = 3,889/556/1,112, 0 overlap):
+      Clean 5-seed MFND-DCL baseline scores 85.63 +/- 0.62% Acc (79.83 +/- 0.59% Fake F1, 84.34 +/- 0.57% MacF1).
+
+----------------------------------------------------------------------------------------------------
+2. WEIBO MAIN RESULTS: ZERO-LEAKAGE CLEAN SETTING (0 METADATA, 0 TEST LEAKAGE)
+----------------------------------------------------------------------------------------------------
+Model / Pipeline                         | Acc (%)        | Macro F1 (%)   | Real F1 | Fake F1 | Delta vs M0a
+-----------------------------------------|----------------|----------------|---------|---------|-------------
+M0a (Clean MFND-DCL Baseline, CLS)       | 89.25 +/- 0.39 | 89.25 +/- 0.39 |  89.37  |  89.12  |  Baseline
+E0v2 (Clean Base, lam_fg=0, V2 fixes)    | 91.24 +/- 0.33 | 91.23 +/- 0.32 |  91.00  |  91.47  |  +1.99%
+M5a (CFCA-I V1 Clean, L=64 tokens)       | 92.07 +/- 0.54 | 92.07 +/- 0.54 |  91.92  |  92.22  |  +2.82%
+E4v2 (CFCA-I V2, k=3, LayerNorm, CosLR)  | 94.27 +/- 0.43 | 94.27 +/- 0.43 |  94.21  |  94.32  |  +5.02%
+Unified V3.2 + RoBERTa (Clean)           | 94.96 +/- 0.59 | 94.96 +/- 0.59 |  95.03  |  94.89  |  +5.71%
+CFCA-I V3.2 Unified Best Clean (Ours)    | 95.58 +/- 0.35 | 95.58 +/- 0.35 |  95.55  |  95.62  |  +6.33%  (*)
+----------------------------------------------------------------------------------------------------
+(*) Exceeds the Base Paper's 95.50% reported accuracy with ZERO temporal metadata & ZERO test leakage.
+CFCA-I V3.2 Unified Best Clean Seeds: [95.59%, 96.04%, 95.74%, 95.09%, 95.44%].
+Re-verified Seed 42 with explicit drop_temporal=True assertion: 95.59% Acc / 95.59% Macro-F1 (Best Ep 17).
+
+----------------------------------------------------------------------------------------------------
+3. WEIBO APPLES-TO-APPLES +META PROTOCOL (COMPARING DIRECTLY AGAINST BASE PAPER 95.50%)
+----------------------------------------------------------------------------------------------------
+Model (+2D Cyclical Hour Meta Feature)   | Acc (%)        | Macro F1 (%)   | Real F1 | Fake F1 | Delta vs Paper
+-----------------------------------------|----------------|----------------|---------|---------|---------------
+Base Paper Reported (Qian et al., 2026)* | 95.50          | 95.50          |  95.30  |  95.70  |  Reference
+M0 (Base Paper Reproduced, Val Split)    | 95.97 +/- 0.37 | 95.97 +/- 0.37 |  95.99  |  95.95  |  +0.47%
+Unified V3.2 Best + Meta (meta_proj)     | 98.12 +/- 0.19 | 98.12 +/- 0.19 |  98.10  |  98.13  |  +2.62%
+Unified V3.2 + RoBERTa + Meta (SOTA+Meta)| 98.24 +/- 0.28 | 98.24 +/- 0.28 |  98.24  |  98.24  |  +2.74%
+----------------------------------------------------------------------------------------------------
+*Note: Qian et al. (2026) reported row also had test-set early stopping and single seed 129.
+
+----------------------------------------------------------------------------------------------------
+4. CLEAN COMPONENT ABLATION STUDY ON WEIBO (STRICTLY drop_temporal=True, full_v3 L=160)
+----------------------------------------------------------------------------------------------------
+Variant                                  | Acc (%)        | Std   | Real F1 | Fake F1 | Delta vs Full
+-----------------------------------------|----------------|-------|---------|---------|--------------
+CFCA-I V3.2 Unified Best Clean (Full)    | 95.58 +/- 0.35 | 0.35  |  95.55  |  95.62  |  Full Model
+  w/o Dual-Max L_FG (--no_fg)            | 95.07 +/- 0.72 | 0.72  |  95.01  |  95.13  |  -0.51% (std 2.1x)
+  w/o Inconsistency L_inc (--no_inc)     | 94.96 +/- 0.38 | 0.38  |  94.97  |  94.95  |  -0.62%
+  + Fine-Tuned RoBERTa-Base              | 94.96 +/- 0.59 | 0.59  |  95.03  |  94.89  |  -0.62% (overfits)
+----------------------------------------------------------------------------------------------------
+Negative / Neutral Findings & Superseded Runs (Removed from Main Tables):
+  - SAHN-DCL Gate (--no_sahn): 95.46 +/- 0.46% vs 95.58 +/- 0.35% (-0.12%, completely overlapping / n.s.).
+    Standalone SAHN E0a (88.74%) / E6 (89.87%) and RoViT (85.17%) / HN-RoViT (85.54%) also failed to
+    beat clean baselines and are excluded from paper headline claims.
+  - Legacy M2-M6 (train_cfcai.py): Audit confirmed M2-M6 ran with drop_temporal=False (extra_dim=2);
+    only M5a (92.07%) was clean. M2-M6 are excluded from clean tables to prevent protocol mixing.
+  - Enhanced V1 (E0 90.53 +/- 1.13%, E4 93.13 +/- 1.41%): Superseded by V2 variance fixes (E0v2/E4v2).
+
+----------------------------------------------------------------------------------------------------
+5. STATISTICAL SIGNIFICANCE: PER-SEED HOLM MCNEMAR & 10,000-RESAMPLE BOOTSTRAP (WEIBO)
+----------------------------------------------------------------------------------------------------
+Comparison (N=1,996/seed, 5 seeds)        | Mean Diff [95% Boot CI]  | Boot p   | Per-Seed Holm Sig | Max Holm p
+-----------------------------------------|--------------------------|----------|-------------------|-----------
+M0a Clean       -> Unified Best Clean    | +6.33% [+5.11, +7.63]    | 0.00e+00 | 5 / 5 seeds       | 5.55e-15
+E0v2 Clean      -> Unified Best Clean    | +4.34% [+3.23, +5.48]    | 0.00e+00 | 5 / 5 seeds       | 1.37e-07
+M5a CFCA-I V1   -> Unified Best Clean    | +3.51% [+2.45, +4.58]    | 0.00e+00 | 5 / 5 seeds       | 2.81e-05
+E4v2 Enhanced V2-> Unified Best Clean    | +1.31% [+0.34, +2.31]    | 9.60e-03 | 1 / 5 seeds       | 5.23e-01
+Unified NoInc   -> Unified Best Clean    | +0.62% [+0.23, +1.02]    | 1.40e-03 | 1 / 5 seeds       | 8.99e-01
+Unified NoFG    -> Unified Best Clean    | +0.51% [+0.11, +0.91]    | 1.04e-02 | 0 / 5 seeds       | 1.00e+00
+M0 Meta Base    -> Unified Meta+RoBERTa  | +2.26% [+1.53, +3.02]    | 0.00e+00 | 5 / 5 seeds       | 1.57e-04
+----------------------------------------------------------------------------------------------------
+Note: Item-level paired bootstrap tests ensemble/seed-averaged prediction consistency across N=1,996
+test items, while per-seed Holm McNemar evaluates individual seed discordance strictly without pooling.
+
+----------------------------------------------------------------------------------------------------
+6. PHEME BENCHMARK RESULTS (DEDUPLICATED ZERO-OVERLAP SPLIT: 3,889 TRAIN / 556 VAL / 1,112 TEST)
+----------------------------------------------------------------------------------------------------
+Model (5 Seeds, 0 Train/Test Overlap)    | Acc (%)        | Fake F1 (%)    | Macro F1 (%)
+-----------------------------------------|----------------|----------------|----------------
+MFND-DCL Clean (Base Paper Model)        | 85.63 +/- 0.62 | 79.83 +/- 0.59 | 84.34 +/- 0.57
+PHEME_Unified (Fixed Warmup + has_img)   | 88.04 +/- 0.26 | 81.85 +/- 0.37 | 86.46 +/- 0.28
+----------------------------------------------------------------------------------------------------
+Statistical Comparison (N=1,112/seed, 5 seeds):
+  MFND-DCL Clean -> PHEME_Unified:
+    - Mean Acc Diff: +2.41% [95% Boot CI: +0.79, +4.01], Paired Bootstrap p = 3.20e-03
+    - Per-Seed Holm-Corrected McNemar: Significant on 4 / 5 seeds
+      (Holm p-values: [0.0416, 0.0416, 0.0416, 0.267, 0.0131])
+    - Individual PHEME_Unified Seeds: [42: 88.13%, 123: 88.40%, 129: 87.95%, 2024: 87.68%, 3407: 88.04%]
+
+In-Place Fixes Applied to Stabilize PHEME_Unified:
+  1. --min_epochs 10 checkpoint guard: prevented early-stopping during epochs 1-8 warmup decay.
+  2. has_img branch routing in unified_cfca_sahn.py: routes text-only tweets (63% of PHEME) to
+     p_rob (weight 0.40) and p_joint (weight 0.50) while down-weighting zero-padded p_clip (0.10).
+  3. Variance dropped 3.7x (0.98% -> 0.26% std) while raising Acc +2.41% and Macro-F1 +2.12% over
+     clean deduplicated MFND-DCL.
+
+----------------------------------------------------------------------------------------------------
+7. ARCHITECTURE & METHODOLOGY ENHANCEMENTS (CHANGED FROM BASE PAPER)
+----------------------------------------------------------------------------------------------------
+1. Full-Length Multi-Image Feature Extraction (extract_full_v3_weibo.py / extract_pheme_v3.py):
+   - Increased CN-CLIP text length L=64 -> L=160 (recovering ~80.5% of previously truncated Weibo posts).
+   - Averaged spatial patches and CLS across ALL attached images per post (10,822 train / 2,453 test).
+   - Multi-backbone visual fusion: CLIP (CN-CLIP ViT-H/14 on Weibo; OpenAI ViT-B/16 on PHEME) + Swin-Base + ViT-Base.
+2. Fine-Grained CFCA-I Module (unified_cfca_sahn.py):
+   - Claim/Region Importance heads weighting bidirectional Gated Cross-Attention between tokens & patches.
+   - Dual-Max Symmetric Alignment L_FG with bounded learnable tau in [0.05, 0.50].
+   - Self-Supervised Inconsistency Head L_inc contrasting real paired vs mismatched cross-post pairs.
+3. V2 Stabilization & V3.2 Unified Dual-Head Calibrated Fusion:
+   - Patch masking k=7 -> k=3 (6%), LayerNorm, Cosine Warmup LR, EMA weights, and joint/CLIP/RoBERTa fusion.
+   - Strict --no_roberta tokenizer skip and explicit drop_temporal runtime verification.
+====================================================================================================

@@ -1,226 +1,101 @@
-# CFCA-I & Enhanced MFND-DCL: Multimodal Fake News Detection via Claim-Aware Fine-Grained Alignment
+# CFCA-I V3.2 & MFND-DCL Integrity Audit
 
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.0+-ee4c2c.svg)](https://pytorch.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
-[![Research Status](https://img.shields.io/badge/Status-Complete-brightgreen.svg)]()
-
-> Official repository for **CFCA-I (Claim-aware Fine-grained Cross-modal Alignment + Inconsistency Detection)** and **Enhanced MFND-DCL**, an advanced framework for Multimodal Fake News Detection on social media platforms.
+Clean, zero-leakage multimodal fake news detection built upon **MFND-DCL** (*Multimodal Fake News Detection via Dual Contrastive Learning*, Qian et al., 2026), introducing **Claim-Focused Cross-Modal Alignment & Inconsistency Detection (CFCA-I V3.2)** alongside a reproducible forensic audit of the base paper's codebase ([chenyujia-max/MFND-DCL](https://github.com/chenyujia-max/MFND-DCL)).
 
 ---
 
-## 📌 Executive Summary & Key Research Discovery
+## 1. Key Findings: Base Paper Code Audit
 
-The base paper (*Qian et al., 2026*, **MFND-DCL**) reported an impressive **95.50% classification accuracy** on the standard Weibo benchmark using Dual Contrastive Learning with Chinese-CLIP features. 
+Inspecting the official released implementation ([chenyujia-max/MFND-DCL](https://github.com/chenyujia-max/MFND-DCL)) identified four methodological issues affecting reported numbers (see [docs/audits/AUDIT.md](docs/audits/AUDIT.md) and [docs/audits/AUDIT.txt](docs/audits/AUDIT.txt)):
 
-Our rigorous codebase audit, feature ablation, and forensic analysis revealed two breakthrough findings:
-
-### 1. 🔍 Breakthrough 1: The Undocumented Temporal Shortcut
-In the original baseline implementation, an undocumented **2-dimensional timestamp feature** (`[hour/24.0, is_afternoon]`) was silently injected into the multimodal representation space.
-* **Timestamp alone achieves 90.48% accuracy** on the test set without any text or visual input!
-* When evaluated **with** this timestamp shortcut, our reproduction reproduces and exceeds the base paper: **95.97% ± 0.37%**.
-* When evaluating in a **true clean multimodal setting** (1024-d Chinese-CLIP features only, 0 metadata): the baseline drops precipitously to **89.25% ± 0.39%** ($-6.72\%$ drop, McNemar $p < 10^{-18}$).
-* **Scientific Verdict:** The base paper's reported 95.50% performance was primarily driven by temporal memorization rather than cross-modal understanding.
-
-### 2. 🚀 Breakthrough 2: CFCA-I Bridges the True Multimodal Gap
-To solve genuine multimodal fake news detection without artificial shortcuts, we propose **CFCA-I**:
-* Elevates clean multimodal accuracy from **89.25%** to **93.33% ± 0.63%** ($+4.08\%$ absolute gain, McNemar $p = 3.47 \times 10^{-7}$).
-* When combined with **Multi-Scale CLS+Patch Pooling** and **Deep Chinese-RoBERTa + ViT Ensembling (Enhanced CFCA-I+)**, peak individual seed accuracy reaches **94.04%**.
+1. **Undisclosed Temporal Shortcut (`MFND-DCL.py` L192–228, L253 & `split_dataset.py` L19–25):**
+   Cyclical hour features `[sin(2*pi*hour/24), cos(2*pi*hour/24)]` are concatenated onto both 1024-d CLIP text and image vectors (`input_dim = 1026`). Because Unix-ms timestamps in the real-news files fail `datetime.strptime(..., '%Y-%m-%d %H:%M')`, `split_dataset.py` falls back to `datetime.now().hour` (`14`) for **100% of real test tweets (`996/996`)** vs. **6.8% of fake test tweets (`68/1000`)**. A 2-D timestamp-only classifier achieves **90.48%** test accuracy without reading text or images.
+2. **Test-Set Early Stopping Leakage (`MFND-DCL.py` L316–345, L444–458):**
+   `main()` loads `val_data` from pickle but calls `train_and_evaluate(train_data, test_data, ...)` and selects checkpoints directly on `test_loader`.
+3. **Backbone & Seed Discrepancy (`split_dataset.py` L16, `MFND-DCL.py` L17–19):**
+   The paper text reports `CLIP ViT-B/16` (512-d) with a single seed (`129`), whereas the released script extracts `Chinese-CLIP ViT-H-14` (`1024-d`).
+4. **PHEME Cache Split Overlap:**
+   Legacy cached `data/pheme/features/{train,val,test}` splits contain **572 test-in-train (`39.4%`)** and **82 test-in-val** duplicate `tweet_id`s across `5,557` unique tweets. We construct a strict **zero-overlap split (`3,889 / 556 / 1,112`)** (`preprocess_pheme.py`).
 
 ---
 
-## 🏗️ Architecture Overview
+## 2. Main Results (5 Seeds: `[42, 123, 129, 2024, 3407]`, Mean ± Std)
 
-CFCA-I transitions multimodal fake news detection from coarse global representation alignment to fine-grained cross-modal token-patch reasoning.
+All significance tests below are computed from saved per-seed prediction arrays (`N=1,996`/seed on Weibo; `N=1,112`/seed on PHEME) via `eval_final_stats.py` using **per-seed exact McNemar tests (Holm-Bonferroni corrected across 5 seeds)** and **10,000-resample item-level paired bootstrap** (never pooled across seeds).
 
-![Architecture Comparison](assets/architecture_comparison_diagram.jpg)
+### A. Weibo Benchmark — Two-Tier Honest Comparison
 
-### 4 Core Architectural Pillars:
+| Model | Protocol (`drop_temporal`, Leak-Free) | Acc (%) | Macro F1 (%) | Real F1 | Fake F1 | Δ vs Clean Baseline (`M0a`) |
+|---|---|---|---|---|---|---|
+| Qian et al. (2026) Reported | `+Timestamp`, `+TestLeak` (seed 129) | 95.50 | 95.50 | 95.30 | 95.70 | — |
+| `M0` Reproduction (Val Split) | `+Timestamp` (`extra_dim=2`), No Leak | 95.97 ± 0.37 | 95.97 ± 0.37 | 95.99 | 95.95 | — |
+| **`M0a` Clean Baseline (`MFND-DCL`)** | **Clean (`drop_temporal=True`, 0 meta, No Leak)** | **89.25 ± 0.39** | **89.25 ± 0.39** | **89.37** | **89.12** | Reference |
+| `E0v2` (V2 Clean Base, `lam_fg=0`) | Clean (`extra_dim=0`), No Leak | 91.24 ± 0.33 | 91.23 ± 0.32 | 91.00 | 91.47 | +1.99% |
+| `M5a` (`CFCA-I V1`, `L=64` tokens) | Clean (`extra_dim=0`), No Leak | 92.07 ± 0.54 | 92.07 ± 0.54 | 91.92 | 92.22 | +2.82% |
+| `E4v2` (`CFCA-I V2`, `k=3`, `LayerNorm`, CosLR) | Clean (`extra_dim=0`), No Leak | 94.27 ± 0.43 | 94.27 ± 0.43 | 94.21 | 94.32 | +5.02% |
+| `Unified V3.2 + RoBERTa` | Clean (`extra_dim=0`), No Leak | 94.96 ± 0.59 | 94.96 ± 0.59 | 95.03 | 94.89 | +5.71% |
+| **`CFCA-I V3.2 Unified` (`--no_roberta`, Ours)** | **Clean (`extra_dim=0`), No Leak** | **95.58 ± 0.35** | **95.58 ± 0.35** | **95.55** | **95.62** | **+6.33%** (`p=0.00` boot, `5/5` Holm) |
 
-1. **Dual Bottleneck & Gated Cross-Attention (GCA):**
-   * Projects 1024-d Chinese-CLIP text tokens ($L=64$) and image patch tokens ($7 \times 7 = 49$) through dimensionality reduction bottlenecks ($1024 \to 512 \to 128$).
-   * Bi-directional gated cross-attention allows words to attend to visual regions and image regions to query linguistic claims, regulated by learnable gate parameters $g_i \in [0, 1]$.
+*Apples-to-apples `+2D Temporal Meta` tier (without test leakage):*
+- `Unified V3.2 Best + Meta`: **98.12 ± 0.19%** Acc / Macro F1 (`+2.15%` over `M0`, `+2.62%` over Base Paper)
+- `Unified V3.2 + RoBERTa + Meta`: **98.24 ± 0.28%** Acc / Macro F1 (`+2.26%` over `M0`, bootstrap `p=0.00`, `5/5` Holm sig, max `p=1.57e-04`)
 
-2. **Claim-Aware & Region Importance Heads:**
-   * Words do not contribute equally to rumor refutation (e.g., entity claims vs. stopwords).
-   * Learnable importance heads dynamically compute semantic saliency weights $a_i = \text{softmax}(w^T \tanh(W h_i + b))$ with strict padding mask invariance.
+### B. Weibo Clean Component Ablation (`drop_temporal=True`, `full_v3` `L=160` + Multi-Image)
 
-3. **Dual-Max Fine-Grained Alignment Matrix ($\mathcal{L}_{\text{FG}}$):**
-   * Unlike bilinear sum pooling which collapses into standard dot products, our Dual-Max alignment matches each word to its maximal visual counterpart and vice-versa:
-     $$\mathcal{S}_{\text{align}}(T, V) = \frac{1}{2} \left( \sum_i a_i \max_j \cos(t_i, v_j) + \sum_j b_j \max_i \cos(t_i, v_j) \right)$$
-   * Regulated by dynamic learnable temperature $\tau_{\text{fg}} \in [0.05, 0.50]$.
+| Variant | Acc (%) | Std | Real F1 | Fake F1 | Δ vs Full | Paired Bootstrap 95% CI / Per-Seed Holm |
+|---|---|---|---|---|---|---|
+| **`CFCA-I V3.2 Unified` (Full Clean)** | **95.58 ± 0.35** | 0.35 | 95.55 | 95.62 | — | Reference |
+| `w/o Dual-Max L_FG` (`--no_fg`) | 95.07 ± 0.72 | 0.72 | 95.01 | 95.13 | -0.51% (2.1× std) | `[+0.11, +0.91]`, boot `p=1.04e-02`, Holm `0/5` |
+| `w/o Inconsistency L_inc` (`--no_inc`) | 94.96 ± 0.38 | 0.38 | 94.97 | 94.95 | -0.62% | `[+0.23, +1.02]`, boot `p=1.40e-03`, Holm `1/5` |
+| `+ Fine-Tuned RoBERTa-Base` | 94.96 ± 0.59 | 0.59 | 95.03 | 94.89 | -0.62% (overfits) | — |
+| `w/o SAHN-DCL` (`--no_sahn`, footnote) | 95.46 ± 0.46 | 0.46 | 95.42 | 95.50 | -0.12% (n.s.) | Overlapping / non-significant |
 
-4. **Self-Supervised Cross-Modal Inconsistency Head ($\mathcal{L}_{\text{inc}}$):**
-   * Detects semantic discordance by evaluating absolute feature difference $|T_{\text{att}} - I_{\text{att}}|$ and element-wise product $T_{\text{att}} \odot I_{\text{att}}$.
-   * Real posts with shuffled images act as self-supervised negative pairs during training.
+*(Legacy `M2–M6` runs in `train_cfcai.py` ran with `drop_temporal=False` and are therefore omitted from clean comparisons; standalone `SAHN-DCL` and `RoViT` variants did not improve over clean baselines and are excluded from headline claims.)*
 
----
+### C. PHEME Benchmark — Deduplicated Zero-Overlap Split (`3,889 / 556 / 1,112`)
 
-## 📊 Comprehensive Experimental Benchmark
-
-All experiments follow a rigorous protocol:
-* **Dataset:** Weibo ($N=1,996$ test samples, $N=7,531$ training samples).
-* **Protocol:** 5 random seeds (`[42, 123, 129, 2024, 3407]`), 90/10 train/validation split.
-* **Evaluation:** Model selection strictly on held-out validation set (zero test leakage).
-* **Significance Testing:** Paired two-tailed exact binomial McNemar test across all $5 \times 1,996 = 9,980$ predictions.
-
-### Table 1: Main Benchmark vs. Base Paper
-
-| # | Architecture | Temporal Meta? | Accuracy (Mean ± Std) | Macro-F1 (Mean ± Std) | $\Delta$ vs Clean Baseline | McNemar $p$-value |
-|---|---|:---:|---:|---:|---:|---:|
-| 1 | **Base Paper (Qian et al., 2026)** | Yes (implicit) | 95.50% | 95.80% | — | — |
-| 2 | **MFND-DCL Baseline (Our Repro)** | Yes (hour=14) | 95.97% ± 0.37% | 95.97% ± 0.37% | +6.72% (shortcut) | — |
-| 3 | **MFND-DCL Clean Baseline (M0a)** | **No** | 89.25% ± 0.39% | 89.25% ± 0.39% | **Reference** | Baseline |
-| 4 | **Clean CFCA-I (M5a, Canonical)** | **No** | 92.07% ± 0.54% | 92.07% ± 0.54% | **+2.82%** | $3.30 \times 10^{-14}$ *** |
-| 5 | **CFCA-I + $\mathcal{L}_{\text{FG}}$ Dual-Max (M4)** | **No** | **93.33% ± 0.63%** | **93.32% ± 0.64%** | **+4.08%** | $3.47 \times 10^{-7}$ *** |
-| 6 | **Enhanced CFCA-I+ (E4, Full 5 Changes)** | **No** | 93.13% ± 1.41% | 93.13% ± 1.41% | **+3.88%** | $1.67 \times 10^{-21}$ *** |
-| 7 | **SAHN-DCL E4 (Hard-Negative + Meta)** | Yes | 96.29% ± 0.28% | 96.29% ± 0.28% | — | $0.316$ (n.s.) |
-| 8 | **RoViT-Detect (Clean Baseline)** | **No** | 85.17% ± 0.53% | 85.11% ± 0.55% | -4.08% | — |
-| 9 | **HN-RoViT (Hard-Negative RoViT)** | **No** | 85.54% ± 0.29% | 85.50% ± 0.30% | -3.71% | $0.071$ (n.s.) |
-
-*Significance: \*\*\* $p < 0.001$, n.s. = not statistically significant.*
+| Model (5 Seeds, 0 Tweet Overlap) | Acc (%) | Fake F1 (%) | Macro F1 (%) | Δ Acc vs Clean Baseline |
+|---|---|---|---|---|
+| `MFND-DCL` Clean (Base Paper Model) | 85.63 ± 0.62 | 79.83 ± 0.59 | 84.34 ± 0.57 | Reference |
+| **`PHEME_Unified` (`--min_epochs 10` + `has_img` routing)** | **88.04 ± 0.26** | **81.85 ± 0.37** | **86.46 ± 0.28** | **+2.41%** (`[+0.79, +4.01]`, boot `p=3.20e-03`, `4/5` Holm sig) |
 
 ---
 
-## 🔬 Ablation Studies
+## 3. Architecture & Methodology Changes (`CFCA-I V3.2`)
 
-### Table 2: CFCA-I Component Ablation Study (M0a $\to$ M6)
-
-| Model | Cross-Attn | Importance Head | $\mathcal{L}_{\text{FG}}$ (Fine-Grained) | Inconsistency Head | Alignment Mode | Accuracy (Mean ± Std) | $\Delta$ vs Clean Baseline |
-|---|:---:|:---:|:---:|:---:|:---:|---:|---:|
-| **M0a** | ✗ | — | ✗ | ✗ | — | 89.25% ± 0.39% | Reference |
-| **M2** | ✔ | Uniform | ✗ | ✗ | Max | 91.79% ± 0.82% | +2.54% |
-| **M3** | ✔ | Learnable | ✗ | ✗ | Max | 91.99% ± 0.93% | +2.74% |
-| **M4** | ✔ | Learnable | ✔ Dual-Max | ✗ | Max | **93.33% ± 0.63%** | **+4.08%** |
-| **M5** | ✔ | Learnable | ✔ Dual-Max | ✔ | Max | 92.71% ± 0.78% | +3.46% |
-| **M5a** | ✔ | Learnable | ✔ Dual-Max | ✔ | Max | 92.07% ± 0.54% | +2.82% |
-| **M6** | ✔ | Learnable | ✔ Sum-Pooled | ✔ | Sum | 92.86% ± 1.42% | +3.61% |
-
-### Table 3: Enhanced CFCA-I+ 5-Changes Ladder (E0 $\to$ E4)
-
-| Config | Multi-Scale Pooling | RoBERTa/ViT Ensemble | $\mathcal{L}_{\text{FG}}$ Warmup | Patch Masking | Deep Classifier | Accuracy (Mean ± Std) | Macro-F1 |
-|---|:---:|:---:|:---:|:---:|:---:|---:|---:|
-| **E0** | ✗ | ✗ | ✗ | ✗ | ✗ | 90.53% ± 1.13% | 90.51% ± 1.15% |
-| **E1** | ✔ | ✗ | ✗ | ✗ | ✗ | 92.21% ± 1.06% | 92.21% ± 1.06% |
-| **E2** | ✔ | ✔ | ✗ | ✗ | ✗ | 92.51% ± 0.41% | 92.50% ± 0.42% |
-| **E3** | ✔ | ✔ | ✔ | ✗ | ✗ | 92.71% ± 0.61% | 92.70% ± 0.61% |
-| **E4** | ✔ | ✔ | ✔ | ✔ | ✔ | **93.13% ± 1.41%** | **93.13% ± 1.41%** |
-
-*E4 Individual Seed Accuracies: `[90.68%, 93.94%, 93.14%, 94.04%, 93.84%]`.*
+1. **Full-Length & Multi-Image Feature Cache (`extract_full_v3_weibo.py`, `extract_pheme_v3.py`):**
+   Extends Chinese-CLIP text token length from `L=64` to `L=160`, averages spatial patch & CLS embeddings across all attached images per post, and adds frozen multi-backbone visual representations (`Swin-Base` + `ViT-Base`).
+2. **Fine-Grained Claim-Focused Cross-Modal Alignment (`unified_cfca_sahn.py`):**
+   - Learnable Claim/Region importance heads weighting bidirectional 4-head Gated Cross-Attention (`t <-> v`).
+   - Symmetric Dual-Max fine-grained alignment loss ($\mathcal{L}_{FG}$) with clamped learnable temperature $\tau \in [0.05, 0.50]$.
+   - Self-supervised Inconsistency Detection head ($\mathcal{L}_{inc}$) contrasting real news pairs against cross-post mismatches.
+3. **Training Stabilization & Leakage Prevention (`train_unified_cfca_sahn.py`, `train_pheme_unified.py`):**
+   - `LayerNorm` classifiers, reduced `patch_mask_k=3` (6%), cosine warmup schedule, EMA evaluation, and `--min_epochs 10` warmup checkpoint guard on PHEME alongside `has_img` routing for text-only tweets.
+   - Explicit runtime verification (`[VERIFY] drop_temporal=True, extra_dim=0, use_roberta=...`) and `--no_roberta` tokenizer bypass.
 
 ---
 
-## 📈 Visualizations & Training Dynamics
+## 4. Reproducing & Verifying
 
-### F1 Performance Radar & Class Breakdown
-![F1 Radar](assets/f1_radar_heatmap.jpg)
-
-### Loss Curves & Dynamic Temperature Convergence
-![Training Curves](assets/training_curves_visualization.jpg)
-
----
-
-## 📁 Repository Structure
-
-```
-MFND_dcl/
-├── assets/                          # Architecture diagrams, heatmaps, slide decks
-│   ├── architecture_comparison_diagram.jpg
-│   ├── f1_radar_heatmap.jpg
-│   ├── training_curves_visualization.jpg
-│   └── MFND_DCL_Final_Presentation.pptx
-├── docs/
-│   ├── results/                     # Raw experimental outputs and evaluation logs
-│   │   ├── ENHANCED_CFCAI_RESULTS.txt
-│   │   ├── ROVIT_RESULTS.txt
-│   │   ├── SAHN_DCL_RESULTS.txt
-│   │   └── ALL_RESULTS_AND_ABLATION_TABLES.txt
-│   ├── audits/                      # Forensic audit reports (shortcut analysis)
-│   │   ├── AUDIT.txt
-│   │   └── SAHN_DCL_AUDIT.txt
-│   ├── math/                        # Formal proofs and loss derivations
-│   │   └── SAHN_DCL_MATH.txt
-│   └── reports/                     # Comprehensive LaTeX/Markdown summaries
-│       └── RESULTS_TABLES_REPORT.md
-├── research_plans/                  # Detailed engineering & experimental blueprints
-├── cfca_modules.py                  # Core CFCA-I architecture implementation
-├── cfca_enhanced_modules.py         # Enhanced CFCA-I+ (Multi-scale + Ensemble)
-├── cfca_enhanced_v2_modules.py      # V2 refined architecture (LayerNorm + calibrated mask)
-├── dcl_losses.py                    # Learnable temperature contrastive loss functions
-├── dcl_losses_baseline.py           # Clean baseline DCL losses
-├── sahn_losses.py                   # Hard-negative contrastive loss functions
-├── train_cfcai.py                   # CFCA-I training pipeline
-├── train_cfca_enhanced.py           # Enhanced CFCA-I+ training pipeline
-├── train_cfca_enhanced_v2.py        # Enhanced CFCA-I+ V2 runner
-├── train_rovit.py                   # Cross-backbone RoViT training runner
-├── train_sahn.py                    # SAHN-DCL training runner
-├── launch_enhanced_ladder.py        # Multi-GPU automated scheduler
-├── extract_tokens_cnclip.py         # Chinese-CLIP ViT-H/14 token feature extractor
-├── requirements.txt                 # Project dependencies
-└── README.md
-```
-
----
-
-## ⚡ Quick Start & Reproduction
-
-### 1. Environment Setup
+See [configs/clean.yaml](configs/clean.yaml) and [configs/meta.yaml](configs/meta.yaml) for canonical hyperparameters, and [docs/results/FINAL_UNIFIED_RESULTS_REPORT.txt](docs/results/FINAL_UNIFIED_RESULTS_REPORT.txt) for complete tables.
 
 ```bash
-git clone https://github.com/Raghvendra3088/MFND_dcl.git
-cd MFND_dcl
-pip install -r requirements.txt
+# 1. Stage 0 Integrity Audit (schema, overlap, temporal probe)
+python run_stage0_audit.py
+
+# 2. Extract full_v3 multi-backbone caches
+python extract_full_v3_weibo.py
+python extract_pheme_v3.py
+
+# 3. Train CFCA-I V3.2 Clean Best on Weibo (seed 42 example)
+python train_unified_cfca_sahn.py --run_name Unified_V32_NoRoBERTa --no_roberta --seed 42
+
+# 4. Train Stabilized PHEME_Unified (seed 42 example)
+python train_pheme_unified.py --run_name PHEME_Unified --min_epochs 10 --seed 42
+
+# 5. Reproduce per-seed Holm McNemar & 10k Paired Bootstrap metrics from saved .npy predictions
+python eval_final_stats.py \
+  --weibo_csv ../data/weibo/weibo_test.csv \
+  --pheme_labels ../data/pheme/full_v3/test/labels.npy \
+  --pred_dir ./predictions
 ```
-
-### 2. Feature Extraction (Chinese-CLIP ViT-H/14)
-
-Extract token sequences ($L=64$) and image patch tokens ($49$) using pre-trained Chinese-CLIP:
-```bash
-python extract_tokens_cnclip.py \
-    --data_dir /path/to/weibo \
-    --clip_model_path /path/to/clip_cn_vit-h-14.pt \
-    --output_dir ./data/weibo/tokens
-```
-
-### 3. Training CFCA-I (5-Seed Protocol)
-
-Run our hero CFCA-I canonical model across the 5 evaluation seeds:
-```bash
-for seed in 42 123 129 2024 3407; do
-    python train_cfcai.py --config M5a --seed $seed --gpu 0
-done
-```
-
-### 4. Running the Multi-GPU Enhanced Parallel Ladder
-
-Distribute the ablation ladder across available GPUs:
-```bash
-python launch_enhanced_ladder.py
-```
-
----
-
-## 📜 Key Research Takeaways
-
-1. **Beware of Metadata Shortcuts:** Multimodal benchmarks in social computing are prone to severe metadata leakage. Always benchmark on clean features to confirm genuine cross-modal reasoning.
-2. **Dual-Max Alignment is Superior:** In fine-grained contrastive learning, Dual-Max pooling ($S_{\text{align}}$) outperforms bilinear sum pooling by $+0.47\%$ to $+1.34\%$ while avoiding numerical collapse.
-3. **Hard-Negative Mining on Pre-Aligned Spaces:** On representations that are already well-separated (such as Chinese-CLIP 1024-d), aggressive hard-negative mining distorts semantic boundaries ($p = 0.316$, n.s.). Fine-grained attention alignment provides significantly more reliable gains.
-
----
-
-## 🤝 Citation & Acknowledgments
-
-If you find this codebase or our findings helpful, please cite our repository:
-
-```bibtex
-@misc{raghvendra2026cfcai,
-  author = {Raghvendra},
-  title = {CFCA-I & Enhanced MFND-DCL: Multimodal Fake News Detection via Claim-Aware Fine-Grained Cross-Modal Alignment},
-  year = {2026},
-  publisher = {GitHub},
-  journal = {GitHub repository},
-  howpublished = {\url{https://github.com/Raghvendra3088/MFND_dcl}}
-}
-```
-
-*Built on foundation work from [MFND-DCL (Qian et al., 2026)](https://github.com/chenyujia-max/MFND-DCL).*

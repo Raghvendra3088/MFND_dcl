@@ -1,0 +1,22 @@
+# Apples-to-Apples +Meta Protocol Configuration (Matching Base Paper Temporal Input)
+drop_temporal: false
+use_meta: true
+extra_dim: 2
+no_roberta: false
+freeze_roberta_layers: 10
+use_ema: true
+tok_max_len: 192
+patch_mask_k: 3
+dropout: 0.3
+lr: 2.0e-4
+roberta_lr: 1.5e-5
+weight_decay: 1.0e-3
+max_epochs: 30
+patience: 15
+fg_warmup_epochs: 2
+fg_ramp_epochs: 8
+lam_s: 0.2
+lam_m: 0.1
+lam_fg: 0.15
+lam_inc: 0.08
+seeds: [42, 123, 129, 2024, 3407]

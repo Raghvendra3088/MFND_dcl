@@ -340,8 +340,8 @@ def main():
     parser.add_argument("--lam_s", type=float, default=0.2)
     parser.add_argument("--lam_m", type=float, default=0.1)
     parser.add_argument("--lam_fg", type=float, default=0.15)
-    parser.add_argument("--data_root", type=str, default="/DATA/raghvendra3088/MFND_project/data/weibo")
-    parser.add_argument("--pred_dir", type=str, default="/DATA/raghvendra3088/MFND_project/files/predictions")
+    parser.add_argument("--data_root", type=str, default="./data/weibo")
+    parser.add_argument("--pred_dir", type=str, default="./predictions")
     args = parser.parse_args()
 
     full_train_ds = EnhancedDataset(args.data_root, split="train")

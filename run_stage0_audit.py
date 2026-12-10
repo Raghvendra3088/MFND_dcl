@@ -22,13 +22,13 @@ from sklearn.metrics import accuracy_score, classification_report
 
 def main():
     print("=== Starting Stage 0 Integrity Audit ===")
-    base_dir = Path("/DATA/raghvendra3088/MFND_project")
+    base_dir = Path(".")
     data_dir = base_dir / "data/weibo"
     train_csv = data_dir / "weibo_train.csv"
     test_csv = data_dir / "weibo_test.csv"
-    pred_dir = base_dir / "files/predictions"
-    docs_dir = base_dir / "files/docs"
-    manifest_dir = base_dir / "files/manifests"
+    pred_dir = base_dir / "predictions"
+    docs_dir = base_dir / "docs"
+    manifest_dir = base_dir / "manifests"
     docs_dir.mkdir(parents=True, exist_ok=True)
     manifest_dir.mkdir(parents=True, exist_ok=True)
 

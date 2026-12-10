@@ -57,6 +57,9 @@ saved_models/
 # Logs and temporary files
 logs/
 logs_v2/
+logs_v3/
 *.log
+*.npy
+*.backup_*
 predictions/
 results_backup/

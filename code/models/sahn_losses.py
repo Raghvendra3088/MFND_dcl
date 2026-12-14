@@ -98,7 +98,7 @@ class SAHNSupConLoss(nn.Module):
         logit = torch.clamp(self.temperature_logit, min=-10.0, max=10.0)
         return self.min_temperature + (self.max_temperature - self.min_temperature) * torch.sigmoid(logit)
 
-    def forward(self, features, labels):
+    def forward(self, features, labels, group_ids=None, fn_margin=0.0):
         batch_size = features.shape[0]
         if batch_size <= 1:
             return features.sum() * 0.0
@@ -109,12 +109,24 @@ class SAHNSupConLoss(nn.Module):
         pos_mask = torch.eq(labels_col, labels_col.T) & (~identity)
 
         temp = self.get_temperature()
-        sim = torch.matmul(features, features.T) / temp
+        raw_cos = torch.matmul(features, features.T)
+        if fn_margin > 0.0:
+            raw_cos = raw_cos - fn_margin * pos_mask.float()
+        sim = raw_cos / temp
         sim = torch.clamp(sim, min=-50.0, max=50.0)
         sim = sim.masked_fill(identity, -1e4)
 
+        same_group_neg = None
+        if group_ids is not None:
+            g_col = group_ids.view(-1, 1)
+            same_group_neg = torch.eq(g_col, g_col.T) & (~pos_mask) & (~identity)
+            # Keep at least one valid logit per row before masking near-duplicate negatives
+            sim = sim.masked_fill(same_group_neg, -1e4)
+
         if self.use_sahn:
             neg_mask = build_sample_negative_mask(labels)
+            if same_group_neg is not None:
+                neg_mask = neg_mask * (~same_group_neg).float()
             raw_sim = torch.matmul(features, features.T)
             ambiguity = compute_ambiguity_proxy(raw_sim)
             hardness = (raw_sim > 0.0).float() * raw_sim
@@ -193,7 +205,7 @@ class SAHNModalityConsistencyLoss(nn.Module):
         log_w = torch.log(w_ij) * neg_mask
         return logits + log_w
 
-    def forward(self, text_features, image_features):
+    def forward(self, text_features, image_features, group_ids=None):
         batch_size = text_features.shape[0]
         if batch_size <= 1:
             return (text_features.sum() + image_features.sum()) * 0.0
@@ -211,6 +223,13 @@ class SAHNModalityConsistencyLoss(nn.Module):
         if self.use_sahn:
             logits_ti = self._apply_sahn(logits_ti, text_features, image_features)
             logits_it = self._apply_sahn(logits_it, image_features, text_features)
+
+        if group_ids is not None:
+            g_col = group_ids.view(-1, 1)
+            identity = torch.eye(batch_size, dtype=torch.bool, device=text_features.device)
+            same_group_off = torch.eq(g_col, g_col.T) & (~identity)
+            logits_ti = logits_ti.masked_fill(same_group_off, -1e4)
+            logits_it = logits_it.masked_fill(same_group_off, -1e4)
 
         targets = torch.arange(batch_size, device=text_features.device)
         l_ti = self.ce_loss(logits_ti, targets)

@@ -25,6 +25,12 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
+import sys as _sys
+from pathlib import Path as _Path
+for _sub in ("models", "training", "evaluation"):
+    _p = str(_Path(__file__).resolve().parents[1] / _sub)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 from config import get_config, set_seed
 from dataset import MFNDFeatureDataset, collate_fn
 from model import MFND_DCL

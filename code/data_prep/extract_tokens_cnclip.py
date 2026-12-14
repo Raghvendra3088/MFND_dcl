@@ -88,7 +88,9 @@ def extract_split(a):
         x = torch.cat([v.class_embedding.to(x.dtype) + torch.zeros(x.shape[0], 1, x.shape[-1], dtype=x.dtype, device=x.device), x], dim=1)
         x = x + v.positional_embedding.to(x.dtype)
         x = v.ln_pre(x)
+        x = x.permute(1, 0, 2)  # NLD -> LND
         x = v.transformer(x)
+        x = x.permute(1, 0, 2)  # LND -> NLD
         x = v.ln_post(x)
         patch_tokens = x[:, 1:]  # drop CLS token [B, 256, 1280]
 

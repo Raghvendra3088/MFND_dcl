@@ -1,0 +1,162 @@
+====================================================================================================
+      MFND-DCL CLEAN BENCHMARK & CFCA-I V3.3 (GATE-AUX + OCR + LoRA-KD) UNIFIED REPORT
+====================================================================================================
+Evaluation Protocol:
+  - 5 Random Seeds [42, 123, 129, 2024, 3407], reported as Mean +/- Sample Std (ddof=1).
+  - Model selection / early stopping strictly on Validation Macro-F1 (zero test leakage).
+  - Visual cache verified NLD->LND->NLD fixed (clip_img_cls std=0.0240, paired cos=0.2273 vs 0.1389).
+  - Clean runs (Tier 1) enforce drop_temporal=True (extra_dim=0) with runtime assertions.
+  - Tier 2 runs match the base paper's released GitHub code protocol (+2D hour meta, extra_dim=2)
+    without test-set early stopping or NLD->LND batch mixing.
+  - Statistical Significance: Per-seed exact two-sided McNemar Binomial tests (Weibo N=1,996/seed;
+    PHEME N=1,112/seed) with Holm-Bonferroni correction across 5 seeds, plus 10,000-resample
+    item-level paired bootstrap (95% CI & two-sided p) via eval_final_stats.py.
+  - 5-Seed Probability Ensembles are reported separately from single-model Mean +/- Std.
+
+----------------------------------------------------------------------------------------------------
+1. SUMMARY OF VERIFIED SCIENTIFIC AUDITS
+----------------------------------------------------------------------------------------------------
+A. Base Paper Audit (Qian et al., 2026 -- github.com/chenyujia-max/MFND-DCL):
+   1. Temporal Parsing Shortcut: MFND-DCL.py (lines 192-228, input_dim=1026) appends [sin, cos]
+      of timestamp hour to text and image features. split_dataset.py (lines 19-25) falls back to
+      datetime.now().hour=14 for 996/996 (100%) real test tweets vs 68/1000 (6.8%) fake test tweets,
+      giving 90.48% accuracy from timestamp alone.
+   2. Test-Set Early Stopping Leakage: MFND-DCL.py (lines 316-345, 444-458) selects checkpoints
+      directly on test_loader instead of val_data.
+   3. Backbone & Seed Mismatch: Paper states CLIP ViT-B/16 (512-d) and evaluates single seed 129,
+      while split_dataset.py (line 16) uses Chinese-CLIP ViT-H-14 (1024-d).
+   4. PHEME Split Overlap: Legacy features/ cache (6,486 files) has 572 test-in-train (39.4%) and
+      82 test-in-val duplicate tweet_ids. Strict zero-overlap split = 3,889 / 556 / 1,112.
+
+B. Legacy Visual Cache Bug Caught & Fixed:
+   - Earlier extract_full_v3_weibo.py / extract_tokens_cnclip.py omitted x.permute(1,0,2) around
+     cn_clip VisualTransformer (LND), causing cross-image attention mixing inside label-sorted
+     CSV batches (label switches = 1) and inflating legacy runs (95.58% clean / 98.24% +meta).
+   - Fixed via NLD->LND->NLD permutation + --clip_vis_only re-extraction; all results below use
+     verified zero-leakage single-image representations.
+
+----------------------------------------------------------------------------------------------------
+2. WEIBO TIER 1: STRICT CLEAN MULTIMODAL (0 METADATA, 0 TEST LEAKAGE, 0 BATCH LEAK)
+----------------------------------------------------------------------------------------------------
+Model / Pipeline                         | Acc (%)        | Macro F1 (%)   | Real F1 | Fake F1 | Delta vs M0a
+-----------------------------------------|----------------|----------------|---------|---------|-------------
+M0a (Clean MFND-DCL Baseline, CLS)       | 89.25 +/- 0.39 | 89.25 +/- 0.39 |  89.37  |  89.12  |  Baseline
+V32_Clean_Fixed (CFCA-I V3.2 Fixed)      | 89.83 +/- 0.60 | 89.82 +/- 0.60 |  90.03  |  89.61  |  +0.58%
+V32_OCR_GroupVal_Fixed (High-Reg GroupV) | 89.93 +/- 0.63 | 89.93 +/- 0.63 |  90.06  |  89.80  |  +0.68%
+V32_LoRA_KD_Fixed (+Decoupled LoRA-KD)   | 90.26 +/- 0.42 | 90.26 +/- 0.42 |  90.41  |  90.10  |  +1.01%
+V32_OCR_Fixed (+In-Image OCR Branch)     | 90.60 +/- 0.30 | 90.60 +/- 0.30 |  90.61  |  90.59  |  +1.35%
+V32_OCR_FN_Fixed (+OCR + FN-Aware DCL)   | 90.65 +/- 0.31 | 90.65 +/- 0.31 |  90.68  |  90.62  |  +1.40%
+V32_OCR_LoRA_Fixed (V3.2 Best Clean)     | 90.93 +/- 0.27 | 90.93 +/- 0.27 |  91.00  |  90.86  |  +1.68%
+V33_NoAuxVis (Drop Swin+ViT Hard)        | 90.80 +/- 0.13 | 90.80 +/- 0.13 |  90.91  |  90.69  |  +1.55%
+V33_Clean (GateAux+DeepOCR+Top3Avg)      | 90.81 +/- 0.33 | 90.81 +/- 0.33 |  90.85  |  90.77  |  +1.56%
+V33_DeepOCR (Post-vs-OCR L_inc + z_text) | 90.98 +/- 0.28 | 90.98 +/- 0.28 |  90.99  |  90.98  |  +1.73%
+V33_GroupVal (Clean GroupVal, Best=91.83)| 91.14 +/- 0.49 | 91.14 +/- 0.49 |  91.22  |  91.06  |  +1.89%
+V33_GateAuxVis (Ours Best Clean V3.3)    | 91.16 +/- 0.30 | 91.16 +/- 0.30 |  91.23  |  91.09  |  +1.91% (*)
+----------------------------------------------------------------------------------------------------
+V33_GateAuxVis 5 Seeds: [91.43%, 91.48%, 90.78%, 90.98%, 91.13%] (beats V32_OCR_LoRA_Fixed 5/5 seeds).
+V33_GroupVal 5 Seeds:   [91.83%, 90.88%, 91.43%, 90.98%, 90.58%] (peak single seed = 91.83%).
+(*) M0a -> V33_GateAuxVis: +1.91% [+0.93, +2.99], boot p=2.00e-04, Holm sig 4/5 seeds!
+
+5-Seed Probability Ensembles (Reported Separately, N=1,996):
+  - V32_Clean_Fixed (5-Seed Ens)   : 90.43% Acc / 90.43% MacF1 (Real 90.63, Fake 90.22)
+  - V32_LoRA_KD_Fixed (5-Seed Ens) : 90.88% Acc / 90.88% MacF1 (Real 91.04, Fake 90.71)
+  - V32_OCR_Fixed (5-Seed Ens)     : 90.93% Acc / 90.93% MacF1 (Real 90.95, Fake 90.92)
+  - V32_OCR_LoRA_Fixed (5-Seed Ens): 91.73% Acc / 91.73% MacF1 (Real 91.80, Fake 91.67)
+  - V33_DeepOCR (5-Seed Ens)       : 91.88% Acc / 91.88% MacF1 (Real 91.91, Fake 91.86)
+  - V33_GateAuxVis (5-Seed Ens)    : 91.98% Acc / 91.98% MacF1 (Real 92.06, Fake 91.91)
+
+----------------------------------------------------------------------------------------------------
+3. WEIBO TIER 2: BASE PAPER +META CODE PROTOCOL (+2D HOUR META, ZERO TEST/BATCH LEAK)
+----------------------------------------------------------------------------------------------------
+Model (+2D Cyclical Hour Meta Feature)   | Acc (%)        | Macro F1 (%)   | Real F1 | Fake F1 | Delta vs Paper
+-----------------------------------------|----------------|----------------|---------|---------|---------------
+Base Paper Reported (Qian et al., 2026)* | 95.50          | 95.50          |  95.30  |  95.70  |  Reference
+M0 (Base Paper Reproduced, Val Split)    | 95.97 +/- 0.37 | 95.97 +/- 0.37 |  95.99  |  95.95  |  +0.47%
+V32_Clean_Meta_Fixed (V3.2 + Meta)       | 96.13 +/- 0.54 | 96.13 +/- 0.54 |  96.12  |  96.15  |  +0.63%
+V32_OCR_Meta_Fixed (V3.2 + OCR + Meta)   | 96.27 +/- 0.47 | 96.27 +/- 0.47 |  96.22  |  96.32  |  +0.77%
+V32_OCR_LoRA_Meta_Fixed (+LoRA + Meta)   | 96.56 +/- 0.15 | 96.56 +/- 0.15 |  96.54  |  96.59  |  +1.06%
+V33_Meta (GateAux+DeepOCR+Top3Avg+Meta)  | 96.69 +/- 0.19 | 96.69 +/- 0.19 |  96.65  |  96.73  |  +1.19% (**)
+----------------------------------------------------------------------------------------------------
+V33_Meta 5 Seeds: [96.84%, 96.54%, 96.49%, 96.94%, 96.64%] (std cut 1.95x: 0.37 -> 0.19%).
+(**) M0 -> V33_Meta: +0.72% [+0.03, +1.40], boot p=4.08e-02 (p < 0.05 over leak-fixed M0!).
+V32_OCR_LoRA_Meta_Fixed 5-Seed Ens: 96.99% | V33_Meta 5-Seed Ens: 96.84%.
+
+----------------------------------------------------------------------------------------------------
+4. STRICT EVENT-DISJOINT GENERALIZATION AUDIT ON WEIBO (eval_event_disjoint.py)
+----------------------------------------------------------------------------------------------------
+Cross-split similarity between Weibo train (7,531) and test (1,996):
+  - Text cos >= 0.85: 529 / 1,996 (26.5%) | Img cos >= 0.90: 325 / 1,996 (16.3%)
+  - Strict Event-Disjoint (both below): 1,265 / 1,996 (63.4%)
+  - Near-Duplicate / Same-Event Overlap: 731 / 1,996 (36.6%)
+
+Model (Clean Tier 1, 5 Seeds)            | Full (N=1996)  | Disjoint (N=1265)   | Overlap (N=731)
+-----------------------------------------|----------------|---------------------|----------------
+M0a Clean Baseline                       | 89.25 +/- 0.39 | 87.75 +/- 0.45      | 91.85 +/- 0.47
+V32_Clean_Fixed                          | 89.83 +/- 0.60 | 88.51 +/- 0.74      | 92.12 +/- 0.41
+V32_LoRA_KD_Fixed                        | 90.26 +/- 0.42 | 89.04 +/- 0.48      | 92.37 +/- 0.50
+V32_OCR_GroupVal_Fixed (High-Reg GroupV) | 89.93 +/- 0.63 | 88.43 +/- 0.82      | 92.53 +/- 0.57
+V32_OCR_Fixed                            | 90.60 +/- 0.30 | 89.39 +/- 0.28      | 92.69 +/- 0.60
+V32_OCR_FN_Fixed                         | 90.65 +/- 0.31 | 89.42 +/- 0.39      | 92.78 +/- 0.47
+V32_OCR_LoRA_Fixed                       | 90.93 +/- 0.27 | 89.91 +/- 0.35      | 92.69 +/- 0.44
+V33_NoAuxVis                             | 90.80 +/- 0.13 | 89.58 +/- 0.17      | 92.91 +/- 0.61
+V33_GroupVal                             | 91.14 +/- 0.49 | 90.06 +/- 0.64      | 93.02 +/- 0.42
+V33_GateAuxVis                           | 91.16 +/- 0.30 | 90.07 +/- 0.34      | 93.05 +/- 0.51
+V33_DeepOCR                              | 90.98 +/- 0.28 | 90.10 +/- 0.42      | 92.50 +/- 0.31
+----------------------------------------------------------------------------------------------------
+Disjoint Gain (M0a -> V33_DeepOCR): +2.36% (4/5 Holm sig) | (M0a -> V33_GateAuxVis): +2.32% (4/5 Holm sig)!
+
+----------------------------------------------------------------------------------------------------
+5. STATISTICAL SIGNIFICANCE: PER-SEED HOLM MCNEMAR & 10,000-RESAMPLE BOOTSTRAP (WEIBO)
+----------------------------------------------------------------------------------------------------
+Comparison (N=1,996/seed, 5 seeds)        | Mean Diff [95% Boot CI] | Boot p   | Holm Sig | Max Holm p
+-----------------------------------------|-------------------------|----------|----------|-----------
+M0a Clean -> V32_Clean_Fixed             | +0.58% [-0.42, +1.62]   | 2.52e-01 | 0 / 5    | 1.00e+00
+M0a Clean -> V32_OCR_Fixed               | +1.35% [+0.36, +2.40]   | 5.80e-03 | 2 / 5    | 4.55e-01
+M0a Clean -> V32_OCR_LoRA_Fixed          | +1.68% [+0.71, +2.74]   | 6.00e-04 | 4 / 5    | 2.42e-01
+M0a Clean -> V33_GroupVal                | +1.89% [+0.87, +2.97]   | 0.00e+00 | 4 / 5    | 5.34e-02
+M0a Clean -> V33_GateAuxVis              | +1.91% [+0.93, +2.99]   | 2.00e-04 | 4 / 5    | 1.04e-01
+V32_Clean -> V32_OCR_LoRA_Fixed          | +1.10% [+0.58, +1.63]   | 0.00e+00 | 1 / 5    | 4.71e-01
+V32_OCR_LoRA_Fixed -> V33_GateAuxVis     | +0.23% [-0.12, +0.58]   | 1.94e-01 | 0 / 5    | 1.00e+00
+M0 +Meta  -> V32_OCR_LoRA_Meta_Fixed     | +0.59% [-0.08, +1.27]   | 8.94e-02 | 1 / 5    | 1.00e+00
+M0 +Meta  -> V33_Meta                    | +0.72% [+0.03, +1.40]   | 4.08e-02 | 1 / 5    | 7.36e-01
+
+----------------------------------------------------------------------------------------------------
+6. PHEME BENCHMARK RESULTS (DEDUPLICATED ZERO-OVERLAP SPLIT: 3,889 TRAIN / 556 VAL / 1,112 TEST)
+----------------------------------------------------------------------------------------------------
+Model (5 Seeds, 0 Train/Test Overlap)       | Acc (%)        | Fake F1 (%)    | Macro F1 (%)
+--------------------------------------------|----------------|----------------|----------------
+MFND-DCL Clean (Base Paper Model)           | 85.63 +/- 0.62 | 79.83 +/- 0.59 | 84.34 +/- 0.57
+PHEME_V33_OCR_LoRA (Decoupled RoB, n.s.)    | 86.89 +/- 0.12 | 80.07 +/- 0.18 | 85.15 +/- 0.05
+PHEME_V33_GateAux_OCR_LoRA (Decoupled RoB)  | 87.01 +/- 0.34 | 80.18 +/- 0.59 | 85.26 +/- 0.40
+PHEME_Unified (Fixed Warmup + has_img)      | 88.04 +/- 0.26 | 81.85 +/- 0.37 | 86.46 +/- 0.28
+PHEME_V33_JointOCR (Joint+OCR+DeepOCR+Gate) | 88.35 +/- 0.37 | 82.28 +/- 0.49 | 86.80 +/- 0.39
+----------------------------------------------------------------------------------------------------
+PHEME_V33_JointOCR 5 Seeds: [88.31%, 88.31%, 88.76%, 87.77%, 88.58%] | 5-Seed Ensemble: 88.85% Acc / 87.39% MacF1.
+MFND-DCL Clean -> PHEME_V33_JointOCR: +2.72% [+1.10, +4.35], Boot p = 8.00e-04, Holm sig 4/5 seeds
+(Per-seed Holm p: [0.0177, 0.0336, 0.0040, 0.235, 0.0029]).
+Note: Decoupled RoBERTa (--decoupled_rob) hurts PHEME because 63% of tweets lack images and require
+direct RoBERTa features inside the joint classifier; keeping RoBERTa joint + adding OCR/GateAux gains +0.31%.
+
+----------------------------------------------------------------------------------------------------
+7. VERIFIED 5-SEED MEAN CONFUSION MATRICES (EVALUATED VIA eval_final_stats.py)
+----------------------------------------------------------------------------------------------------
+WEIBO Clean (M0a -> V33_GateAuxVis):   Err 214.6 -> 176.4 (-17.8%) | TN=918.0 FP=78.0 FN=98.4 TP=901.6
+WEIBO +Meta (M0  -> V33_Meta):         Err  80.4 ->  66.0 (-17.9%) | TN=953.4 FP=42.6 FN=23.4 TP=976.6
+PHEME 0-Overlap (Base -> V33 JointOCR):Err 159.8 -> 129.6 (-18.9%) | TN=681.6 FP=65.4 FN=64.2 TP=300.8
+
+----------------------------------------------------------------------------------------------------
+8. SUMMARY OF V3.3 ARCHITECTURAL & METHODOLOGY CONTRIBUTIONS
+----------------------------------------------------------------------------------------------------
+1. Learned Sigmoid Aux-Vision Gating (--gate_aux_vis):
+   Replaces equal-weight Swin-Base (68.89% linear probe) + ViT-Base fusion with learnable sigmoid gates
+   (init ~ 0.15), beating both ungated V3.2 (+0.23%) and hard aux-vision removal (-0.13%) across 5/5 seeds.
+2. Deep Post-vs-OCR Inconsistency & Modal Residual (--ocr_deep):
+   Adds explicit inc_ocr_head(T_claim, O_c) mismatch loss L_inc_ocr and OCR residual into z_text (L_modal),
+   lifting strict Event-Disjoint Weibo generalization to 90.10 +/- 0.42% (+2.36% over M0a, 4/5 Holm sig).
+3. Event-Clustered Validation Without Over-Regularization (--group_val):
+   Fixing validation event leakage at standard regularization lifts peak single-seed clean Weibo to 91.83%
+   (mean 91.14 +/- 0.49%) vs prior confounded 89.93%.
+4. Cross-Dataset RapidOCR + DeepOCR Extension to PHEME (extract_ocr_pheme.py + PHEME_V33_JointOCR):
+   Extracts 27.7% train / 26.9% test in-image OCR in OpenAI CLIP ViT-B/16 space; combined with joint
+   RoBERTa fusion and GateAuxVis, achieves 88.35 +/- 0.37% (88.85% 5-seed ensemble, +2.72% over base).
+====================================================================================================

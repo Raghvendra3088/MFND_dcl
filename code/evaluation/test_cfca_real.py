@@ -8,6 +8,12 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+import sys as _sys
+from pathlib import Path as _Path
+for _sub in ("models", "training", "evaluation"):
+    _p = str(_Path(__file__).resolve().parents[1] / _sub)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 from cfca_modules import CFCAI, FGLoss, cfcai_total_loss, align_matrix
 from dcl_losses import SupConLoss, MultimodalConsistencyLoss
 

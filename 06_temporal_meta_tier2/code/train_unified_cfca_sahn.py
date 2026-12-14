@@ -32,12 +32,6 @@ if hasattr(sys.stdout, "reconfigure"):
 torch.set_float32_matmul_precision("high")
 
 from transformers import AutoTokenizer
-import sys as _sys
-from pathlib import Path as _Path
-for _sub in ("models", "training", "evaluation"):
-    _p = str(_Path(__file__).resolve().parents[1] / _sub)
-    if _p not in _sys.path:
-        _sys.path.insert(0, _p)
 from unified_cfca_sahn import UnifiedCFCASAHN, FGLoss
 from sahn_losses import SAHNSupConLoss, SAHNModalityConsistencyLoss
 

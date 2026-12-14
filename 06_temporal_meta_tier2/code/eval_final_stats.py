@@ -12,12 +12,6 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score, precision_recall_fscore_support
 
-import sys as _sys
-from pathlib import Path as _Path
-for _sub in ("models", "training", "evaluation"):
-    _p = str(_Path(__file__).resolve().parents[1] / _sub)
-    if _p not in _sys.path:
-        _sys.path.insert(0, _p)
 from stats import exact_mcnemar_test, holm_bonferroni_correction
 
 SEEDS = [42, 123, 129, 2024, 3407]

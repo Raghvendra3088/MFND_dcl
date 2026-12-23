@@ -39,3 +39,6 @@ Each implementation pipeline is organized as a **self-contained directory** with
 | **PHEME 0-Overlap** | **`PHEME_V33_JointOCR` (`+OCR+Deep+Gate`)** | **88.35 ± 0.37** | **86.80 ± 0.39** | Fake F1 **`82.28 ± 0.49`** | **88.85%** | **`+2.72%` (`p=8e-4`, `4/5` Holm)** |
 
 *\*5-Seed Probability Ensembles are reported separately from single-model Mean ± Std (`ddof=1`).*
+
+#### OCR 
+stands for Optical Character Recognition. It extracts readable text from an image.

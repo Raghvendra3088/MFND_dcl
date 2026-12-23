@@ -42,3 +42,6 @@ Each implementation pipeline is organized as a **self-contained directory** with
 
 #### OCR 
 stands for Optical Character Recognition. It extracts readable text from an image.
+A normal image encoder extracts visual features, but it does not necessarily make the text inside an
+image explicitly available to your model.
+OCR provides an additional textual representation
